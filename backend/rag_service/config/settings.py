@@ -18,6 +18,10 @@ class QdrantSettings(BaseModel):
     collection_name: str = Field(default="fatwas", description="Collection name for fatwas")
     prefer_grpc: bool = Field(default=False, description="Use gRPC instead of HTTP")
     api_key: Optional[str] = Field(default=None, description="Qdrant API key if using cloud")
+    path: Optional[str] = Field(
+        default=str(Path(__file__).resolve().parents[2] / "data" / "qdrant"),
+        description="Local on-disk Qdrant store (no server needed). Set RAG__QDRANT__PATH='' to use host/port instead.",
+    )
 
 
 class LMStudioSettings(BaseModel):
@@ -65,11 +69,15 @@ class EmbeddingSettings(BaseModel):
     """Embedding model settings."""
     
     model_name: str = Field(
-        default="sentence-transformers/paraphrase-multilingual-mpnet-base-v2",
+        default="intfloat/multilingual-e5-small",
         description="Sentence transformer model for embeddings"
     )
     device: str = Field(default="cpu", description="Device for embedding model (cpu/cuda)")
     batch_size: int = Field(default=32, description="Batch size for embedding")
+
+    def prefixes(self) -> tuple[str, str]:
+        """(query, passage) prefixes the model was trained with; E5 models expect 'query: ' / 'passage: '."""
+        return ("query: ", "passage: ") if "e5" in self.model_name.lower() else ("", "")
 
 
 class RetrievalSettings(BaseModel):
@@ -79,7 +87,7 @@ class RetrievalSettings(BaseModel):
     similarity_threshold: float = Field(default=0.15, description="Minimum similarity score")
     rerank: bool = Field(default=True, description="Enable re-ranking of results")
     rerank_model: Optional[str] = Field(default=None, description="Re-ranker model path")
-    hybrid_search: bool = Field(default=False, description="Enable hybrid search (dense + sparse)")
+    hybrid_search: bool = Field(default=True, description="Fuse dense retrieval with BM25 (reciprocal-rank fusion)")
 
 
 class CitationSettings(BaseModel):
@@ -98,9 +106,9 @@ class Settings(BaseSettings):
     """Main settings for RAG Service."""
     
     # Provider selection
-    default_provider: Literal["lmstudio", "gemini", "openai", "huggingface"] = Field(
-        default="lmstudio",
-        description="Default LLM provider to use"
+    default_provider: Literal["none", "lmstudio", "gemini", "openai", "huggingface"] = Field(
+        default="none",
+        description="LLM provider for answer generation; 'none' runs retrieval-only with extractive answers"
     )
     
     # Sub-settings with defaults
@@ -127,19 +135,43 @@ class Settings(BaseSettings):
         super().__init__(**kwargs)
         
         import os
+
+        env_values = {}
+        env_file = self.model_config.get("env_file")
+        if env_file:
+            env_path = Path(env_file)
+            if env_path.exists():
+                try:
+                    for line in env_path.read_text(encoding=self.model_config.get("env_file_encoding", "utf-8")).splitlines():
+                        stripped = line.strip()
+                        if not stripped or stripped.startswith("#") or "=" not in stripped:
+                            continue
+                        key, value = stripped.split("=", 1)
+                        env_values.setdefault(key.strip(), value.strip())
+                except OSError:
+                    pass
+        env_values.update(os.environ)
         
         # Manually populate nested settings from environment variables
         # This is a workaround for Pydantic's nested settings not reading env vars properly
         
         # Gemini settings
-        if 'RAG__GEMINI__API_KEY' in os.environ:
-            self.gemini.api_key = os.environ['RAG__GEMINI__API_KEY']
-        if 'RAG__GEMINI__MODEL' in os.environ:
-            self.gemini.model = os.environ['RAG__GEMINI__MODEL']
-        if 'RAG__GEMINI__MAX_TOKENS' in os.environ:
-            self.gemini.max_tokens = int(os.environ['RAG__GEMINI__MAX_TOKENS'])
-        if 'RAG__GEMINI__TEMPERATURE' in os.environ:
-            self.gemini.temperature = float(os.environ['RAG__GEMINI__TEMPERATURE'])
+        if 'RAG__GEMINI__API_KEY' in env_values:
+            self.gemini.api_key = env_values['RAG__GEMINI__API_KEY']
+        elif 'GEMINI_API_KEY' in env_values:
+            self.gemini.api_key = env_values['GEMINI_API_KEY']
+        if 'RAG__GEMINI__MODEL' in env_values:
+            self.gemini.model = env_values['RAG__GEMINI__MODEL']
+        elif 'GEMINI_MODEL' in env_values:
+            self.gemini.model = env_values['GEMINI_MODEL']
+        if 'RAG__GEMINI__MAX_TOKENS' in env_values:
+            self.gemini.max_tokens = int(env_values['RAG__GEMINI__MAX_TOKENS'])
+        elif 'GEMINI_MAX_TOKENS' in env_values:
+            self.gemini.max_tokens = int(env_values['GEMINI_MAX_TOKENS'])
+        if 'RAG__GEMINI__TEMPERATURE' in env_values:
+            self.gemini.temperature = float(env_values['RAG__GEMINI__TEMPERATURE'])
+        elif 'GEMINI_TEMPERATURE' in env_values:
+            self.gemini.temperature = float(env_values['GEMINI_TEMPERATURE'])
             
         # LM Studio settings  
         if 'RAG__LMSTUDIO__BASE_URL' in os.environ:
@@ -181,6 +213,10 @@ class Settings(BaseSettings):
             self.qdrant.collection_name = os.environ['RAG__QDRANT__COLLECTION_NAME']
         if 'RAG__QDRANT__API_KEY' in os.environ:
             self.qdrant.api_key = os.environ['RAG__QDRANT__API_KEY']
+        if 'RAG__QDRANT__PATH' in os.environ:
+            self.qdrant.path = os.environ['RAG__QDRANT__PATH'] or None
+        elif 'RAG__QDRANT__HOST' in os.environ:
+            self.qdrant.path = None  # an explicit server wins over the local store
             
         # Embedding settings
         if 'RAG__EMBEDDING__MODEL_NAME' in os.environ:
@@ -195,6 +231,8 @@ class Settings(BaseSettings):
             self.retrieval.top_k = int(os.environ['RAG__RETRIEVAL__TOP_K'])
         if 'RAG__RETRIEVAL__SIMILARITY_THRESHOLD' in os.environ:
             self.retrieval.similarity_threshold = float(os.environ['RAG__RETRIEVAL__SIMILARITY_THRESHOLD'])
+        if 'RAG__RETRIEVAL__HYBRID_SEARCH' in os.environ:
+            self.retrieval.hybrid_search = os.environ['RAG__RETRIEVAL__HYBRID_SEARCH'].lower() in ('true', '1', 'yes')
         if 'RAG__RETRIEVAL__RERANK' in os.environ:
             self.retrieval.rerank = os.environ['RAG__RETRIEVAL__RERANK'].lower() in ('true', '1', 'yes')
         if 'RAG__RETRIEVAL__RERANK_MODEL' in os.environ:

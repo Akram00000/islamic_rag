@@ -1,0 +1,73 @@
+@import './fonts.css';
+@import './tailwind.css';
+@import './theme.css';
+
+/* Islamic Studies Platform Custom Styles */
+
+/* RTL Support */
+[dir="rtl"] {
+  direction: rtl;
+}
+
+[dir="ltr"] {
+  direction: ltr;
+}
+
+/* Smooth transitions for language switching */
+body {
+  transition: direction 0.3s ease;
+}
+
+/* Enhanced Arabic text rendering */
+.arabic-text {
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--pale-beige);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--soft-sage-green);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--deep-scholarly-green);
+}
+
+/* Custom animations */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fadeIn {
+  animation: fadeIn 0.3s ease-out;
+}
+/* Citation links inside answers open the cited source */
+a.source-link {
+  color: var(--deep-scholarly-green);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--muted-academic-gold);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+a.source-link:hover {
+  color: var(--soft-sage-green);
+}

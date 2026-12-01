@@ -12,11 +12,22 @@
     <div class="app-container">
         <!-- Header -->
         <header class="header">
-            <div class="logo">
-                <span class="logo-icon">📚</span>
-                <h1>الفقيه الذكي</h1>
+            <div class="header-main">
+                <div class="logo">
+                    <span class="logo-icon">📚</span>
+                    <h1>الفقيه الذكي</h1>
+                </div>
+                <p class="subtitle">Islamic Knowledge Assistant</p>
             </div>
-            <p class="subtitle">Islamic Knowledge Assistant</p>
+            <div class="header-actions">
+                <button class="header-btn" onclick="clearChatHistory()" title="مسح المحادثة">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                    </svg>
+                    <span>مسح</span>
+                </button>
+            </div>
         </header>
 
         <!-- Main Chat Area -->
@@ -44,6 +55,21 @@
 
         <!-- Input Area -->
         <footer class="input-area">
+            <div class="speech-panel">
+                <div class="speech-row">
+                    <input type="file" id="audioInput" class="speech-input" accept="audio/*">
+                    <button id="transcribeBtn" class="speech-btn" type="button">Transcribe</button>
+                    <label class="strict-toggle">
+                        <input type="checkbox" id="strictToggle" checked>
+                        Strict citations
+                    </label>
+                </div>
+                <div class="speech-status" id="transcribeStatus"></div>
+                <textarea id="transcribeOutput" class="speech-output" rows="3" placeholder="Transcription output will appear here..."></textarea>
+                <div class="speech-actions">
+                    <button id="useTranscriptBtn" class="speech-btn secondary" type="button">Use transcript as query</button>
+                </div>
+            </div>
             <div class="input-wrapper">
                 <textarea 
                     id="queryInput" 
@@ -57,7 +83,7 @@
                     </svg>
                 </button>
             </div>
-            <div class="input-hint">اضغط Enter للإرسال أو Shift+Enter لسطر جديد</div>
+            <div class="input-hint">اضغط Enter للإرسال أو Shift+Enter لسطر جديد • ↑ لتعديل آخر رسالة</div>
         </footer>
     </div>
 
@@ -66,6 +92,30 @@
         <div class="loading-content">
             <div class="spinner"></div>
             <p>جاري البحث في المصادر...</p>
+        </div>
+    </div>
+
+    <!-- Source Modal -->
+    <div class="source-modal-overlay" id="sourceModalOverlay" onclick="closeSourceModal()">
+        <div class="source-modal" onclick="event.stopPropagation()">
+            <div class="source-modal-header">
+                <div class="source-modal-title">
+                    <span class="source-icon" id="sourceIcon">📜</span>
+                    <h3 id="sourceTitle">المصدر</h3>
+                    <span class="source-type-badge" id="sourceTypeBadge">فتوى</span>
+                </div>
+                <button class="close-btn" onclick="closeSourceModal()">×</button>
+            </div>
+            <div class="source-modal-meta" id="sourceMetadata"></div>
+            <div class="source-modal-content" id="sourceContent"></div>
+            <div class="source-modal-actions">
+                <button class="translate-source-btn" id="translateSourceBtn" onclick="translateSourceContent()">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12.87 15.07l-2.54-2.51.03-.03A17.52 17.52 0 0014.07 6H17V4h-7V2H8v2H1v2h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z"/>
+                    </svg>
+                    <span>Translate</span>
+                </button>
+            </div>
         </div>
     </div>
 

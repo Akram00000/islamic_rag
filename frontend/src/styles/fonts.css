@@ -1,0 +1,33 @@
+/* Arabic Font - Noto Naskh Arabic for scholarly reading */
+@import url('https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap');
+
+/* English Font - Crimson Pro for academic text */
+@import url('https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@400;500;600;700&display=swap');
+
+/* UI Font - Inter for interface elements */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+body {
+  font-family: 'Inter', sans-serif;
+}
+
+body[dir="rtl"] {
+  font-family: 'Noto Naskh Arabic', 'Inter', serif;
+}
+
+body[dir="ltr"] {
+  font-family: 'Crimson Pro', 'Inter', serif;
+}
+
+.arabic-text {
+  font-family: 'Noto Naskh Arabic', serif;
+  line-height: 2;
+}
+
+.english-text {
+  font-family: 'Crimson Pro', serif;
+}
+
+.ui-text {
+  font-family: 'Inter', sans-serif;
+}

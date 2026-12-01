@@ -8,7 +8,7 @@ Implements multi-stage retrieval:
 """
 
 from typing import Optional
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from loguru import logger
 
 from ..core.retriever import Retriever, RetrievalResult
@@ -18,16 +18,18 @@ from ..data_ingestion.reference_extractor import ReferenceExtractor
 @dataclass
 class LinkedRetrievalResult:
     """Result with primary and linked documents."""
-    
+
     primary_docs: list[RetrievalResult]  # Fatwas
     linked_hadiths: list[RetrievalResult]  # Referenced hadiths
     linked_books: list[RetrievalResult]  # Related book passages
     total_documents: int
-    
+    linked_quran: list[RetrievalResult] = field(default_factory=list)  # Verses (searched or quoted by a hadith)
+    linked_tafsir: list[RetrievalResult] = field(default_factory=list)  # Commentary on those verses
+
     @property
     def all_documents(self) -> list[RetrievalResult]:
-        """Get all documents (fatwas + hadiths + books) for context."""
-        return self.primary_docs + self.linked_hadiths + self.linked_books
+        """Get all documents (fatwas + hadiths + verses + tafsir + books) for context."""
+        return self.primary_docs + self.linked_hadiths + self.linked_quran + self.linked_tafsir + self.linked_books
     
     @property
     def fatwas(self) -> list[RetrievalResult]:
@@ -81,6 +83,8 @@ class LinkedRetriever:
         fatwa_retriever: Optional[Retriever] = None,
         hadith_retriever: Optional[Retriever] = None,
         book_retriever: Optional[Retriever] = None,
+        quran_retriever: Optional[Retriever] = None,
+        tafsir_retriever: Optional[Retriever] = None,
     ):
         """
         Initialize linked retriever.
@@ -109,7 +113,9 @@ class LinkedRetriever:
         self.book_retriever = book_retriever or Retriever(
             collection_name=book_collection
         )
-        
+        self.quran_retriever = quran_retriever
+        self.tafsir_retriever = tafsir_retriever
+
         # If fatwa retriever is initialized, share models
         if fatwa_retriever and fatwa_retriever._initialized:
             self._share_models_if_needed()
@@ -119,7 +125,8 @@ class LinkedRetriever:
     def _share_models_if_needed(self):
         """Share embedding model and reranker between retrievers to avoid double loading."""
         if self.fatwa_retriever._initialized:
-            for retriever in [self.hadith_retriever, self.book_retriever]:
+            extra = [r for r in (self.quran_retriever, self.tafsir_retriever) if r]
+            for retriever in [self.hadith_retriever, self.book_retriever, *extra]:
                 if not retriever._initialized:
                     logger.info(f"Sharing embedding model with {retriever.collection_name} retriever")
                     retriever._embedding_model = self.fatwa_retriever._embedding_model
@@ -137,6 +144,7 @@ class LinkedRetriever:
         retrieve_books: bool = True,
         use_semantic_fallback: bool = True,
         madhab: Optional[str] = None,
+        top_k_verses: int = 3,
     ) -> LinkedRetrievalResult:
         """
         Retrieve fatwas and their linked hadiths and books.
@@ -165,10 +173,16 @@ class LinkedRetriever:
         )
         
         logger.info(f"Retrieved {len(fatwas)} fatwas for query")
-        
+
         # Step 2: Retrieve linked hadiths
         linked_hadiths = []
-        
+
+        if retrieve_hadiths and not fatwas:
+            # Corpora without fatwas (or queries no fatwa covers): hadiths become the primary evidence.
+            self._share_models_if_needed()
+            linked_hadiths = self.hadith_retriever.retrieve(query=query, top_k=top_k_fatwas)
+            logger.info(f"No fatwas; retrieved {len(linked_hadiths)} hadiths directly")
+
         if retrieve_hadiths and fatwas:
             self._share_models_if_needed()
             
@@ -253,12 +267,44 @@ class LinkedRetriever:
                 except Exception as e:
                     logger.warning(f"Semantic book retrieval failed: {e}")
         
+        # Step 4: Qur'an verses — searched directly, plus the verses the retrieved hadiths quote
+        linked_quran, linked_tafsir = self._retrieve_quran_and_tafsir(query, linked_hadiths, top_k_verses)
+
         return LinkedRetrievalResult(
             primary_docs=fatwas,
             linked_hadiths=linked_hadiths,
             linked_books=linked_books,
-            total_documents=len(fatwas) + len(linked_hadiths) + len(linked_books),
+            linked_quran=linked_quran,
+            linked_tafsir=linked_tafsir,
+            total_documents=len(fatwas) + len(linked_hadiths) + len(linked_books) + len(linked_quran) + len(linked_tafsir),
         )
+
+    def _retrieve_quran_and_tafsir(self, query: str, hadiths: list[RetrievalResult], top_k: int):
+        if not self.quran_retriever or not self.quran_retriever.has_collection():
+            return [], []
+        verses = self.quran_retriever.retrieve(query=query, top_k=top_k)
+        seen = {v.id for v in verses}
+        quoted_ids = []
+        for h in hadiths:
+            for vid in h.metadata.get("quran_ids", []):
+                if str(vid) not in seen:
+                    seen.add(str(vid))
+                    quoted_ids.append(vid)
+        for verse in self.quran_retriever.fetch(quoted_ids[: top_k]):
+            source = next(h for h in hadiths if int(verse.id) in h.metadata.get("quran_ids", []))
+            verse.metadata = {**verse.metadata, "linked_from": source.metadata.get("title")}
+            verse.score = source.score  # inherits the relevance of the hadith that quotes it
+            verses.append(verse)
+
+        tafsir = []
+        if self.tafsir_retriever and verses:
+            # every verse returned (searched or reached through a hadith) brings its commentary
+            tafsir = self.tafsir_retriever.fetch([v.metadata["tafsir_id"] for v in verses if v.metadata.get("tafsir_id")])
+            for t in tafsir:
+                t.metadata = {**t.metadata, "linked_from": next(
+                    (v.metadata.get("title") for v in verses if v.metadata.get("tafsir_id") == int(t.id)), None)}
+                t.score = next((v.score for v in verses if v.metadata.get("tafsir_id") == int(t.id)), 0.0)
+        return verses, tafsir
     
     def _deduplicate_results(self, results: list[RetrievalResult]) -> list[RetrievalResult]:
         """Deduplicate results by ID."""

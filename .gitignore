@@ -1,13 +1,12 @@
+# corpus downloads and the local vector index (rebuilt by backend/build_corpus.py)
 data/
-code/ocr/Arabic-Deep-Learning-OCR/
+qdrant/
+qdrant_storage/
+qdrant_export/
 
 __pycache__/
+.pytest_cache/
 .env
-
-qdrant
-
-task_dist.md
-WEEK1_REDHOUANE_PLAN.md
-testing/
-
-qdrant_export/
+.venv*/
+node_modules/
+frontend/dist/
